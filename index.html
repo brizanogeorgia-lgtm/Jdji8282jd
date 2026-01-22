@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="ka">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SupaChat v3</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .hidden { display: none !important; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+    </style>
+</head>
+<body class="bg-gray-100 max-w-md mx-auto min-h-screen shadow-2xl border-x flex flex-col">
+
+    <div id="authSection" class="p-8 space-y-6 bg-white flex-1 flex flex-col justify-center">
+        <h1 class="text-4xl font-black text-blue-600 text-center mb-4 tracking-tighter">MESSENGER</h1>
+        <div class="space-y-4">
+            <input id="email" type="email" placeholder="ელ-ფოსტა" class="w-full p-4 border rounded-2xl outline-none focus:ring-2 focus:ring-blue-400">
+            <input id="password" type="password" placeholder="პაროლი" class="w-full p-4 border rounded-2xl outline-none focus:ring-2 focus:ring-blue-400">
+            
+            <div id="regFields" class="hidden space-y-4">
+                <input id="fullName" type="text" placeholder="სახელი და გვარი" class="w-full p-4 border rounded-2xl outline-none focus:ring-2 focus:ring-blue-400">
+            </div>
+
+            <button id="authBtn" class="w-full bg-blue-600 text-white p-4 rounded-2xl font-bold text-lg active:scale-95 transition-all">შესვლა</button>
+            <p id="toggleAuth" class="text-center text-blue-500 cursor-pointer font-medium">ანგარიშის შექმნა</p>
+        </div>
+    </div>
+
+    <div id="mainSection" class="hidden flex flex-col h-screen bg-white">
+        <header class="bg-blue-600 p-5 text-white flex justify-between items-center shadow-lg sticky top-0 z-50">
+            <h2 id="displayUserName" class="font-bold tracking-wide text-sm">ჩემი ჩატი</h2>
+            <button id="openModalBtn" class="bg-white text-blue-600 px-6 py-2 rounded-full font-black text-xs uppercase tracking-widest active:scale-90 transition-all">მიწერა</button>
+        </header>
+
+        <div id="msgList" class="flex-1 overflow-y-auto p-4 space-y-4 bg-gray-50">
+            <p class="text-center text-gray-400 mt-10">იტვირთება შეტყობინებები...</p>
+        </div>
+    </div>
+
+    <div id="msgModal" class="hidden fixed inset-0 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-4 z-[100]">
+        <div class="bg-white w-full max-w-sm rounded-t-3xl sm:rounded-3xl p-6 space-y-4 shadow-2xl transition-all">
+            <div class="flex justify-between items-center border-b pb-3">
+                <h3 class="font-black text-xl">ახალი წერილი</h3>
+                <button id="closeModalBtn" class="text-gray-400 text-3xl">&times;</button>
+            </div>
+            <input id="targetEmail" type="email" placeholder="მიმღების მეილი" class="w-full p-4 border rounded-xl outline-none focus:border-blue-500">
+            <textarea id="msgBody" placeholder="დაწერე მესიჯი..." class="w-full p-4 border rounded-xl h-32 outline-none resize-none focus:border-blue-500"></textarea>
+            <button id="sendBtn" class="w-full bg-blue-600 text-white p-4 rounded-2xl font-bold text-lg shadow-lg active:scale-95 transition-all">გაგზავნა</button>
+        </div>
+    </div>
+
+    <script>
+        // --- Supabase კონფიგურაცია ---
+        const SB_URL = "https://rktfjokxnxxqdchafmdm.supabase.co";
+        const SB_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJrdGZqb2t4bnh4cWRjaGFmbWRtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjkwODE1NTIsImV4cCI6MjA4NDY1NzU1Mn0.-PM0lwdwWpayF5vN9ciukxdVodeoPPeUqtbkTFrhkuY";
+        const client = supabase.createClient(SB_URL, SB_KEY);
+
+        let isLogin = true;
+        let user = null;
+
+        // --- ელემენტების მართვა ---
+        const authSection = document.getElementById('authSection');
+        const mainSection = document.getElementById('mainSection');
+        const regFields = document.getElementById('regFields');
+        const authBtn = document.getElementById('authBtn');
+        const toggleAuth = document.getElementById('toggleAuth');
+        const openModalBtn = document.getElementById('openModalBtn');
+        const msgModal = document.getElementById('msgModal');
+        const closeModalBtn = document.getElementById('closeModalBtn');
+        const sendBtn = document.getElementById('sendBtn');
+        const msgList = document.getElementById('msgList');
+
+        // რეჟიმის შეცვლა
+        toggleAuth.onclick = () => {
+            isLogin = !isLogin;
+            regFields.classList.toggle('hidden');
+            authBtn.innerText = isLogin ? "შესვლა" : "რეგისტრაცია";
+            toggleAuth.innerText = isLogin ? "ანგარიშის შექმნა" : "უკვე გაქვთ ანგარიში? შესვლა";
+        };
+
+        // მოდალის მართვა
+        openModalBtn.onclick = () => msgModal.classList.remove('hidden');
+        closeModalBtn.onclick = () => msgModal.classList.add('hidden');
+
+        // ავტორიზაციის პროცესი
+        authBtn.onclick = async () => {
+            const email = document.getElementById('email').value;
+            const password = document.getElementById('password').value;
+
+            if (isLogin) {
+                const { data, error } = await client.auth.signInWithPassword({ email, password });
+                if (error) return alert("შეცდომა: " + error.message);
+                user = data.user;
+                initApp();
+            } else {
+                const name = document.getElementById('fullName').value;
+                const { data, error } = await client.auth.signUp({ email, password });
+                if (error) return alert("შეცდომა: " + error.message);
+                
+                // პროფილის შექმნა
+                await client.from('profiles').insert([{ id: data.user.id, full_name: name, email: email }]);
+                alert("წარმატებულია! ახლა შედით.");
+                location.reload();
+            }
+        };
+
+        // აპლიკაციის ჩატვირთვა
+        async function initApp() {
+            authSection.classList.add('hidden');
+            mainSection.classList.remove('hidden');
+            
+            const { data: prof } = await client.from('profiles').select('full_name').eq('id', user.id).single();
+            if (prof) document.getElementById('displayUserName').innerText = prof.full_name;
+
+            renderMessages();
+            // რეალურ დროში განახლება
+            client.channel('any').on('postgres_changes', { event: 'INSERT', table: 'messages' }, renderMessages).subscribe();
+        }
+
+        // მესიჯების ჩვენება
+        async function renderMessages() {
+            const { data, error } = await client.from('messages')
+                .select('*')
+                .eq('receiver_email', user.email)
+                .order('created_at', { ascending: false });
+
+            if (error) return console.log(error);
+            if (!data || data.length === 0) {
+                msgList.innerHTML = `<p class="text-center text-gray-400 mt-10">წერილები არ არის</p>`;
+                return;
+            }
+
+            let html = "";
+            for (const m of data) {
+                // გამგზავნის სახელის მოძიება
+                const { data: sProf } = await client.from('profiles').select('full_name, email').eq('id', m.sender_id).single();
+                const sName = sProf ? sProf.full_name : "უცნობი";
+                const sEmail = sProf ? sProf.email : "";
+
+                html += `
+                    <div class="bg-white p-4 rounded-2xl shadow-sm border border-blue-50 active:bg-blue-50 transition-all cursor-pointer" onclick="reply('${sEmail}')">
+                        <div class="flex justify-between items-center mb-1">
+                            <span class="text-[10px] font-black text-blue-600 uppercase tracking-tighter">${sName}</span>
+                            <span class="text-[9px] text-gray-400">${new Date(m.created_at).toLocaleTimeString()}</span>
+                        </div>
+                        <p class="text-gray-800 text-sm font-medium leading-relaxed">${m.content}</p>
+                    </div>
+                `;
+            }
+            msgList.innerHTML = html;
+        }
+
+        // გაგზავნის ლოგიკა
+        sendBtn.onclick = async () => {
+            const target = document.getElementById('targetEmail').value;
+            const content = document.getElementById('msgBody').value;
+            if(!content || !target) return alert("შეავსეთ ველები");
+
+            const { error } = await client.from('messages').insert([{ 
+                sender_id: user.id, 
+                receiver_email: target, 
+                content: content 
+            }]);
+
+            if (error) alert(error.message);
+            else {
+                msgModal.classList.add('hidden');
+                document.getElementById('msgBody').value = "";
+                alert("მესიჯი გაიგზავნა!");
+            }
+        };
+
+        // პასუხის გაცემა
+        window.reply = (email) => {
+            msgModal.classList.remove('hidden');
+            document.getElementById('targetEmail').value = email;
+        };
+    </script>
+</body>
+</html>
